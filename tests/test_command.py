@@ -339,26 +339,6 @@ def test_command_hint_can_be_replaced(scenario, make_group_event):
     scenario(body)
 
 
-def test_claimed_message_does_not_report_a_miss(scenario, make_group_event, caplog):
-    """认领成功时不该冒出「没认领」的噪音。"""
-
-    async def body():
-        seen: list[int] = []
-
-        @on_command("ban", AtArg("target"))
-        async def ban(event, target):
-            seen.append(target.user_id)
-
-        with caplog.at_level(logging.INFO, logger="novalark"):
-            await dispatch(make_group_event(segments=[Text("ban "), At(user_id=5)]))
-
-        assert seen == [5]
-        infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
-        assert not any("没认领" in text for text in infos)
-
-    scenario(body)
-
-
 def test_a_stopping_command_keeps_its_claim(scenario, make_group_event):
     """命令 handler 抛 ``StopPropagation`` 之后，独占权仍然是它的。
 

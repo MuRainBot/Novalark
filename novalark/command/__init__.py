@@ -35,7 +35,6 @@ from .strip import strip_leading
 
 if TYPE_CHECKING:
     from ..config import CoreConfig
-    from ..matcher.depend import Depend
 
 logger = get_logger("command")
 
@@ -200,46 +199,6 @@ def _with_prefix(prefix: tuple[str, ...], parser: Arg[Any]) -> Arg[Any]:
     return Seq(*front, parser)
 
 
-def on_command(
-    *template: str | Arg[Any],
-    depends: Sequence["Depend | Callable[..., Any]"] = (),
-    priority: int | None = None,
-    starts: str | Sequence[str] | None = None,
-    at: bool | None = None,
-    reply: bool | None = None,
-) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """注册一个命令。
-
-    ::
-
-        @on_command("ping")
-        async def ping(event): ...
-
-        @on_command("ban", AtArg("target"), OptionalArg(GreedyTextArg("reason"), "未说明"))
-        async def ban(event, target, reason): ...
-
-        不同写法走同一条命令
-        @on_command(Cmd("kick", AtArg("target")) | Cmd("kick", IntArg("target")))
-        async def kick(event, target): ...
-
-    字符串自动当字面量。模板里的参数按名字变成 handler 的关键字参数。
-
-    解析前会自动剥掉消息开头的 ``@机器人`` 和引用回复段；没 ``@机器人`` 时
-    必须带起始符（``core.command_starts``，默认 ``/``）。这三样都能按命令覆盖：
-    ``starts="!"``、``starts=()``（关掉）、``at=False``、``reply=False``。
-    """
-    from ..matcher.scope import root
-
-    return root.command(
-        *template,
-        depends=depends,
-        priority=priority,
-        starts=starts,
-        at=at,
-        reply=reply,
-    )
-
-
 _miss_handler: MissHandler | None = None
 
 
@@ -322,7 +281,6 @@ __all__ = [
     "Seq",
     "TextArg",
     "compile_command",
-    "on_command",
     "report_miss",
     "set_miss_handler",
     "tokenize",
