@@ -19,7 +19,6 @@ from typing import (
 from ..command import report_miss
 from ..log import get_logger
 from ..model.events import MessageEvent
-from ..plugin.context import Plugin, current_plugin
 from ..runtime import run_async
 from .depend import Depend, call_depend
 from .deps import DependencyPlan, Depends, build_plan, resolve
@@ -51,13 +50,10 @@ class Subscription:
     command: "Command | None" = None
     priority: int = 0
     specificity: int = 0
-    plugin: Plugin | None = None
-    source_module: str = ""
 
     def __repr__(self) -> str:
-        who = self.plugin.name if self.plugin else "framework"
         what = self.command.display if self.command else self.event_type.__name__
-        return f"<Subscription {self.handler.__name__} for {what} @{who}>"
+        return f"<Subscription {self.handler.__name__} for {what}>"
 
     async def invoke(self, event: "Event") -> bool:
         """跑门禁 → 解析命令 → 求依赖 → 调 handler。
@@ -90,22 +86,16 @@ class Subscription:
         except NotMatched:
             return False
 
-        # handler 内部读插件配置、绑日志、发 StopPropagation(PLUGIN) 都靠它。
-        who = self.plugin.name if self.plugin else "framework"
         if self.command is not None:
             # 命令是用户显式发起的，值得记 info：不然 handler 不回复时
             # 控制台上什么都看不到。
             logger.info(
-                f"执行命令 {self.command.display} → {who}.{self.handler.__name__}"
+                f"执行命令 {self.command.display} → {self.handler.__name__}"
             )
         else:
-            logger.debug(f"执行 {who}.{self.handler.__name__}")
+            logger.debug(f"执行 {self.handler.__name__}")
 
-        token = current_plugin.set(self.plugin)
-        try:
-            await run_async(self.handler, event, **command_values, **kwargs)
-        finally:
-            current_plugin.reset(token)
+        await run_async(self.handler, event, **command_values, **kwargs)
         return True
 
 
@@ -119,10 +109,7 @@ def make_subscription(
     priority: int | None = None,
     specificity: int = 0,
 ) -> Subscription:
-    """按注册点构造一条订阅。
-
-    作用域继承和插件归属都在这里落实，``on`` 和 ``Scope.on`` 共用。
-    """
+    """按注册点构造一条订阅。"""
     return Subscription(
         event_type=event_type,
         handler=handler,
@@ -134,56 +121,34 @@ def make_subscription(
             scope.effective_priority(priority) if scope is not None else (priority or 0)
         ),
         specificity=specificity,
-        plugin=registry.plugin_of(handler.__module__),
-        source_module=handler.__module__,
     )
 
 
 class Registry:
-    """全局订阅注册表。"""
+    """订阅注册表。作用域树的根持有一张。"""
 
     def __init__(self) -> None:
         self._subscriptions: list[Subscription] = []
-        self._plugins: dict[str, Plugin] = {}
         self._match_cache: dict[type, list[Subscription]] = {}
 
     # ── 注册 ───────────────────────────────────────────────
 
     def add(self, subscription: Subscription) -> None:
         self._subscriptions.append(subscription)
-        if subscription.plugin is not None:
-            subscription.plugin.subscriptions.append(subscription)
         self._match_cache.clear()
 
     def clear(self) -> None:
         self._subscriptions.clear()
-        self._plugins.clear()
         self._match_cache.clear()
 
-    # ── 插件归属 ───────────────────────────────────────────
-
-    def plugin_of(self, module_name: str) -> Plugin | None:
-        """按模块名定位插件归属。
-
-        用 ``fn.__module__``（函数自带）。
-
-        非 ``plugins.`` 前缀的模块返回 None，表示框架级订阅。
-        """
-        if not module_name.startswith("plugins."):
-            return None
-        parts = module_name.split(".")
-        root = ".".join(parts[:2])  # plugins.foo.bar -> plugins.foo
-        plugin = self._plugins.get(root)
-        if plugin is None:
-            plugin = Plugin(name=parts[1])
-            self._plugins[root] = plugin
-        return plugin
-
-    def get_plugin(self, name: str) -> Plugin | None:
-        for plugin in self._plugins.values():
-            if plugin.name == name:
-                return plugin
-        return None
+    def remove_scope(self, scope: "Scope") -> None:
+        """注销属于 ``scope`` 这棵子树上的订阅。"""
+        self._subscriptions = [
+            subscription
+            for subscription in self._subscriptions
+            if subscription.scope is None or not subscription.scope.is_within(scope)
+        ]
+        self._match_cache.clear()
 
     # ── 匹配 ───────────────────────────────────────────────
 
@@ -208,6 +173,3 @@ class Registry:
     @property
     def subscriptions(self) -> list[Subscription]:
         return list(self._subscriptions)
-
-
-registry = Registry()

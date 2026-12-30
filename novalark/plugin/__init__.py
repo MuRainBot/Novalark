@@ -1,7 +1,7 @@
 """插件系统。"""
 
 from .config import PluginConfig
-from .context import Plugin, PluginMeta, current_plugin, get_current_plugin
+from .context import Plugin, PluginMeta
 from .manager import PluginManager, manager
 
 __all__ = [
@@ -9,7 +9,5 @@ __all__ = [
     "PluginConfig",
     "PluginManager",
     "PluginMeta",
-    "current_plugin",
-    "get_current_plugin",
     "manager",
 ]

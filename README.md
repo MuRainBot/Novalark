@@ -40,6 +40,9 @@ core:
   log_level: INFO          # 控制台级别；文件始终记 DEBUG
   thread_pool_size: 16
   command_starts: ["/"]    # 命令起始符，见下
+  command_at: true         # 允许用 @机器人 代替起始符
+  command_reply: true      # 允许命令前带一个引用回复段
+  command_hint: true       # 命令词对上了但参数不对时，自动回用法提示
 
 adapter:
   type: milky              # 或 onebot_v11

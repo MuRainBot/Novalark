@@ -8,11 +8,14 @@ from .deps import Depends
 
 if TYPE_CHECKING:
     from ..model.events import Event
-    from .subscription import E, P
+    from .subscription import E, P, Registry, Subscription
 
 
 class Scope:
-    """一组订阅的作用域。"""
+    """一组订阅的作用域。
+
+    未指定父级时，构造出来的是全局 ``root`` 的子作用域；整棵树共用一张订阅表。
+    """
 
     def __init__(
         self,
@@ -26,7 +29,15 @@ class Scope:
         self.priority = priority
         # 写 "admin" 和写 ("admin",) 都行
         self.prefix = (prefix,) if isinstance(prefix, str) else tuple(prefix)
+        if parent is None:
+            parent = _default_root
         self.parent = parent
+        if parent is None:
+            from .subscription import Registry
+
+            self._registry: Registry = Registry()
+        else:
+            self._registry = parent._registry
         self.enabled = True
 
     def __repr__(self) -> str:
@@ -56,6 +67,34 @@ class Scope:
     def remove(self, dependency: Depend) -> None:
         self.depends = [item for item in self.depends if item is not dependency]
 
+    def clear(self) -> None:
+        """注销这个作用域及其后代的订阅；在 ``root`` 上就是全部。"""
+        if self.parent is None:
+            self._registry.clear()
+        else:
+            self._registry.remove_scope(self)
+
+    def match(self, event: "Event") -> list["Subscription"]:
+        """返回这个作用域及其后代里匹配该事件的订阅。"""
+        subscriptions = self._registry.match(event)
+        if self.parent is None:
+            return subscriptions
+        return [
+            subscription
+            for subscription in subscriptions
+            if subscription.scope is not None
+            and subscription.scope.is_within(self)
+        ]
+
+    def is_within(self, other: "Scope") -> bool:
+        """自己是不是 ``other`` 本身或它的后代。"""
+        node: Scope | None = self
+        while node is not None:
+            if node is other:
+                return True
+            node = node.parent
+        return False
+
     # ── 注册 ───────────────────────────────────────────────
 
     def on(
@@ -68,12 +107,12 @@ class Scope:
         [Callable[Concatenate[E, P], Any]], Callable[Concatenate[Event, P], Any]
     ]:
         """在这个作用域里订阅事件。条件叠加作用域自己的门禁。"""
-        from .subscription import make_subscription, registry
+        from .subscription import make_subscription
 
         def decorator(
             fn: Callable[Concatenate[E, P], Any],
         ) -> Callable[Concatenate[Event, P], Any]:
-            registry.add(
+            self._registry.add(
                 make_subscription(
                     event_type, fn, scope=self, depends=depends, priority=priority
                 )
@@ -94,7 +133,7 @@ class Scope:
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         """在这个作用域里注册命令。作用域的前缀拼在命令词前面。"""
         from ..command import compile_command
-        from .subscription import make_subscription, registry
+        from .subscription import make_subscription
 
         command = compile_command(
             *template,
@@ -105,7 +144,7 @@ class Scope:
         )
 
         def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
-            registry.add(
+            self._registry.add(
                 make_subscription(
                     MessageEvent,
                     fn,
@@ -153,3 +192,8 @@ class Scope:
             parts[:0] = node.prefix
             node = node.parent
         return tuple(parts)
+
+
+_default_root: "Scope | None" = None
+root = Scope()
+_default_root = root

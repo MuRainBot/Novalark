@@ -13,6 +13,7 @@ from novalark import (
     IntArg,
     OptionalArg,
     Scope,
+    StopPropagation,
     TextArg,
     on_command,
     set_miss_handler,
@@ -362,26 +363,23 @@ def test_a_stopping_command_keeps_its_claim(scenario, make_group_event):
     """命令 handler 抛 ``StopPropagation`` 之后，独占权仍然是它的。
 
     「一条消息只会触发一条命令」不该因为那句 StopPropagation 就失效——它只是让
-    **本插件**后面的订阅别再跑，不是放弃认领。少了这一步，同名命令会被第二个插件
+    本作用域后面的订阅别再跑，不是放弃认领。少了这一步，同名命令会被另一个作用域
     再跑一遍。
     """
-    from novalark.matcher.errors import PropagationScope, StopPropagation
 
     async def body():
         seen: list[str] = []
+        alpha = Scope()
+        beta = Scope()
 
-        def register(module: str, label: str, *, stop: bool):
-            async def handler(event):
-                seen.append(label)
-                if stop:
-                    raise StopPropagation(PropagationScope.PLUGIN)
+        @alpha.command("ping")
+        async def alpha_handler(event):
+            seen.append("alpha")
+            raise StopPropagation(alpha)
 
-            handler.__module__ = module  # 插件归属靠函数自带的模块名
-            handler.__qualname__ = f"{label}_handler"
-            return on_command("ping")(handler)
-
-        register("plugins.Alpha", "alpha", stop=True)
-        register("plugins.Beta", "beta", stop=False)
+        @beta.command("ping")
+        async def beta_handler(event):
+            seen.append("beta")
 
         await dispatch(make_group_event("ping"))
 

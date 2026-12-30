@@ -228,24 +228,16 @@ def on_command(
     必须带起始符（``core.command_starts``，默认 ``/``）。这三样都能按命令覆盖：
     ``starts="!"``、``starts=()``（关掉）、``at=False``、``reply=False``。
     """
-    from ..matcher.subscription import make_subscription, registry
+    from ..matcher.scope import root
 
-    command = compile_command(*template, starts=starts, at=at, reply=reply)
-
-    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
-        registry.add(
-            make_subscription(
-                MessageEvent,
-                fn,
-                depends=depends,
-                command=command,
-                priority=priority,
-                specificity=command.specificity,
-            )
-        )
-        return fn
-
-    return decorator
+    return root.command(
+        *template,
+        depends=depends,
+        priority=priority,
+        starts=starts,
+        at=at,
+        reply=reply,
+    )
 
 
 _miss_handler: MissHandler | None = None

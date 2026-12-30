@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from novalark import paths as paths_module
-from novalark.matcher import registry
+from novalark.matcher import root
 from novalark.model import (
     ConversationRef,
     GroupMessageEvent,
@@ -30,10 +30,10 @@ def clean_registry():
     """每个测试用干净的订阅表和全局 bot。"""
     from novalark.adapter.bot import set_current_bot
 
-    registry.clear()
+    root.clear()
     set_current_bot(None)
     yield
-    registry.clear()
+    root.clear()
     set_current_bot(None)
 
 

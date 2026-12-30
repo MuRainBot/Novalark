@@ -7,17 +7,14 @@ from novalark.matcher import (
     Depends,
     FromGroup,
     NotMatched,
-    PropagationScope,
     Scope,
     StopPropagation,
     ToMe,
-    build_plan,
     depends,
     dispatch,
     on,
-    registry,
+    root,
 )
-from novalark.matcher.subscription import Subscription
 from novalark.model import (
     At,
     GroupMessageEvent,
@@ -26,7 +23,6 @@ from novalark.model import (
     RichText,
     Text,
 )
-from novalark.plugin import Plugin
 from novalark.runtime import task
 
 
@@ -239,48 +235,40 @@ def test_stop_propagation_global(scenario, make_group_event):
     scenario(body)
 
 
-def test_stop_propagation_plugin_scope(scenario, make_group_event):
+def test_stop_propagation_scope_skips_only_its_subtree(
+    scenario, make_group_event
+):
     async def body():
         seen = []
-        plugin_a, plugin_b = Plugin("a"), Plugin("b")
+        ai_scope = Scope()
+        nested = ai_scope.scope()
+        other = Scope()
 
-        def subscribe(handler, plugin, priority=0):
-            registry.add(
-                Subscription(
-                    event_type=MessageEvent,
-                    handler=handler,
-                    plan=build_plan(handler),
-                    priority=priority,
-                    plugin=plugin,
-                )
-            )
-
+        @ai_scope.on(MessageEvent, priority=10)
         async def a_stop(event):
             seen.append("a-stop")
-            raise StopPropagation(PropagationScope.PLUGIN)
+            raise StopPropagation(ai_scope)
 
+        @nested.on(MessageEvent, priority=5)
+        async def nested_after(event):
+            seen.append("nested-after")
+
+        @ai_scope.on(MessageEvent, priority=4)
         async def a_after(event):
             seen.append("a-after")
 
+        @other.on(MessageEvent, priority=0)
         async def b_other(event):
             seen.append("b-other")
 
-        subscribe(a_stop, plugin_a, priority=10)
-        subscribe(a_after, plugin_a, priority=5)
-        subscribe(b_other, plugin_b, priority=0)
+        @on(MessageEvent, priority=-1)
+        async def root_after(event):
+            seen.append("root-after")
 
         await dispatch(make_group_event())
-        assert seen == ["a-stop", "b-other"]
+        assert seen == ["a-stop", "b-other", "root-after"]
 
     scenario(body)
-
-
-def test_plugin_attribution_by_module_name(scenario):
-    # 归属靠函数自带的模块名，不依赖加载上下文
-    assert registry.plugin_of("__main__") is None
-    plugin = registry.plugin_of("plugins.echo")
-    assert plugin is not None and plugin.name == "echo"
-    assert registry.plugin_of("plugins.echo.helpers") is plugin
 
 
 def test_emit_is_fire_and_forget(scenario, make_group_event):
@@ -325,6 +313,84 @@ def test_scope_gate_applies_to_every_child(scenario, make_group_event):
         assert seen == ["outside"]
 
     scenario(body)
+
+
+def test_scope_constructor_attaches_to_root(scenario, make_group_event):
+    async def body():
+        seen = []
+        child = Scope()
+        assert child.parent is root
+
+        @child.on(MessageEvent)
+        async def handler(event):
+            seen.append("hit")
+
+        await dispatch(make_group_event())
+        assert seen == ["hit"]
+
+    scenario(body)
+
+
+def test_scope_clear_only_clears_its_subtree(scenario, make_group_event):
+    async def body():
+        seen = []
+        outer = Scope()
+        inner = outer.scope()
+        other = Scope()
+
+        @outer.on(MessageEvent)
+        async def outer_handler(event):
+            seen.append("outer")
+
+        @inner.on(MessageEvent)
+        async def inner_handler(event):
+            seen.append("inner")
+
+        @other.on(MessageEvent)
+        async def other_handler(event):
+            seen.append("other")
+
+        @on(MessageEvent)
+        async def root_handler(event):
+            seen.append("root")
+
+        outer.clear()
+        await dispatch(make_group_event())
+        assert seen == ["other", "root"]
+
+        root.clear()
+        await dispatch(make_group_event())
+        assert seen == ["other", "root"]
+
+    scenario(body)
+
+
+def test_scope_match_only_sees_its_subtree(make_group_event):
+    outer = Scope()
+    inner = outer.scope()
+    other = Scope()
+
+    @outer.on(MessageEvent)
+    async def outer_handler(event):
+        pass
+
+    @inner.on(MessageEvent)
+    async def inner_handler(event):
+        pass
+
+    @other.on(MessageEvent)
+    async def other_handler(event):
+        pass
+
+    @on(MessageEvent)
+    async def root_handler(event):
+        pass
+
+    event = make_group_event()
+    names = [subscription.handler.__name__ for subscription in outer.match(event)]
+    assert names == ["outer_handler", "inner_handler"]
+    names = [subscription.handler.__name__ for subscription in root.match(event)]
+    assert names == ["outer_handler", "inner_handler", "other_handler", "root_handler"]
 
 
 def test_scope_nesting_accumulates(scenario, make_group_event):

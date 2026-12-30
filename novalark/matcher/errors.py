@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .scope import Scope
 
 
 class NotMatched(Exception):
@@ -13,19 +16,9 @@ class NotMatched(Exception):
     """
 
 
-class PropagationScope(StrEnum):
-    """阻断的作用范围。"""
-
-    PLUGIN = "plugin"
-    """只停本插件后面的订阅。"""
-
-    GLOBAL = "global"
-    """停所有订阅。"""
-
-
 class StopPropagation(Exception):
-    """停止事件继续传播。默认停全局，可指定只停本插件。"""
+    """停止当前事件继续传播。默认停止根作用域。"""
 
-    def __init__(self, scope: PropagationScope = PropagationScope.GLOBAL) -> None:
-        super().__init__(f"停止传播 ({scope.value})")
+    def __init__(self, scope: "Scope | None" = None) -> None:
+        super().__init__("停止传播")
         self.scope = scope

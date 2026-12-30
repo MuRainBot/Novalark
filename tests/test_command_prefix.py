@@ -12,6 +12,7 @@ from novalark import (
     MessageScene,
     Reply,
     RichText,
+    Scope,
     Segment,
     Text,
     on_command,
@@ -430,7 +431,6 @@ def test_scope_prefix_stacks_with_the_start(
     scenario, make_group_event, set_command_config
 ):
     """``Scope`` 的命令词前缀和起始符是两回事，得能叠加。"""
-    from novalark import Scope
 
     async def body():
         set_command_config()

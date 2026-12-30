@@ -22,7 +22,6 @@ from .command import (
     Ok,
     OptionalArg,
     TextArg,
-    on_command,
     set_miss_handler,
 )
 from .log import get_logger
@@ -32,7 +31,6 @@ from .matcher import (
     FromGroup,
     FuncDepend,
     NotMatched,
-    PropagationScope,
     Scope,
     StopPropagation,
     ToMe,
@@ -40,7 +38,7 @@ from .matcher import (
     dispatch,
     emit,
     on,
-    registry,
+    root,
 )
 from .model import (
     ActionError,
@@ -143,8 +141,10 @@ from .model import (
     Video,
 )
 from .paths import get_paths, init_paths
-from .plugin import Plugin, PluginConfig, PluginMeta, get_current_plugin
+from .plugin import Plugin, PluginConfig, PluginMeta
 from .runtime import Task, TaskDeadlockError, run_async, runtime, task
+
+on_command = root.command
 
 __all__ = [
     "ActionError",
@@ -246,7 +246,6 @@ __all__ = [
     "PluginConfig",
     "PluginMeta",
     "Poke",
-    "PropagationScope",
     "ProtocolPlatform",
     "ReactionType",
     "Record",
@@ -279,14 +278,13 @@ __all__ = [
     "dispatch",
     "emit",
     "get_bot",
-    "get_current_plugin",
     "get_logger",
     "get_paths",
     "init_paths",
     "on",
     "on_command",
     "register_adapter",
-    "registry",
+    "root",
     "run_async",
     "runtime",
     "set_miss_handler",

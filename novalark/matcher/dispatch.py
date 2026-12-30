@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 from ..log import get_logger
 from ..runtime import task
-from .errors import PropagationScope, StopPropagation
-from .subscription import registry
+from .errors import StopPropagation
+from .scope import Scope, root
 
 if TYPE_CHECKING:
     from ..model.events import Event
@@ -28,19 +28,17 @@ async def dispatch(event: "Event") -> None:
         logging.INFO if event.notable else logging.DEBUG, f"收到 {event.summary}"
     )
 
-    skipped_plugins: set[int] = set()
     command_taken = False
-    command_candidates = 0
+    blocked: list[Scope] = []
 
-    for subscription in registry.match(event):
-        plugin = subscription.plugin
-        if plugin is not None and id(plugin) in skipped_plugins:
+    for subscription in root.match(event):
+        scope = subscription.scope or root
+        if any(scope.is_within(target) for target in blocked):
             continue
         if subscription.command is not None:
             if command_taken:
                 logger.debug(f"{subscription.command.display} 已被认领，跳过这条")
                 continue
-            command_candidates += 1
 
         try:
             if await subscription.invoke(event) and subscription.command is not None:
@@ -48,13 +46,11 @@ async def dispatch(event: "Event") -> None:
         except StopPropagation as stop:
             if subscription.command is not None:
                 command_taken = True
-            if stop.scope is PropagationScope.GLOBAL:
-                logger.debug(
-                    f"{subscription.handler.__name__} 阻断了 {type(event).__name__}"
-                )
-                return
-            if plugin is not None:
-                skipped_plugins.add(id(plugin))
+            target = root if stop.scope is None else stop.scope
+            blocked.append(target)
+            logger.debug(
+                f"{subscription.handler.__name__} 阻断了 {type(event).__name__} 的作用域 {target!r}"
+            )
         except Exception:
             # 一个 handler 出错不能影响同一事件上的其他订阅
             logger.exception(

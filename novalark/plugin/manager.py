@@ -10,23 +10,13 @@
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from ..log import get_logger
 from ..paths import get_paths
 from .context import Plugin
 
-if TYPE_CHECKING:
-    from ..matcher.subscription import Registry
-
 logger = get_logger("plugin")
-
-
-def _registry() -> "Registry":
-    """取订阅注册表。延迟导入 matcher 的注册表。"""
-    from ..matcher.subscription import registry
-
-    return registry
 
 
 class PluginManager:
@@ -73,19 +63,12 @@ class PluginManager:
             logger.exception(f"插件 {name} 加载失败")
             return None
 
-        registry = _registry()
-        plugin = registry.get_plugin(name) or registry.plugin_of(module_name)
-        if plugin is None:
-            return None
-
+        plugin = self._loaded.get(name) or Plugin(name=name)
         _apply_metadata(plugin, getattr(module, "__plugin__", None))
-
-        if not plugin.subscriptions:
-            logger.warning(f"插件 {name} 没有注册任何订阅")
 
         self._loaded[name] = plugin
         suffix = f" v{plugin.version}" if plugin.version else ""
-        logger.info(f"已加载插件 {name}{suffix}（{len(plugin.subscriptions)} 条订阅）")
+        logger.info(f"已加载插件 {name}{suffix}")
         return plugin
 
 manager = PluginManager()

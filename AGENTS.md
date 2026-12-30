@@ -88,8 +88,10 @@ scene+peer+seq 三个参数，把会话坐标塞进全局句柄必然错路由�
 
 ### matcher
 
-**一层订阅。** `@on` 是唯一入口，事件分发和条件匹配是同一套机制、一个
-priority 轴。
+**一层订阅，一棵作用域树。** 全局 `root` 持有订阅表，`@on` 就是 `root.on`；
+`Scope()` 默认挂在 `root` 下，条件沿父链累积。事件分发和条件匹配是同一套
+机制、一个 priority 轴。`StopPropagation(scope)` 只停该作用域及其后代，
+默认停 `root`。
 
 **一个概念：`Depend`。** `depends=[...]` 是门禁（返回值丢弃），
 `Depends(x)` 是注入（绑定到写明的那个参数）。不按类型猜，也不按参数名。
@@ -107,8 +109,7 @@ priority 轴。
 
 **解析失败必须说出去。** `Fail.reason` 攒出来就是为了给人看的：命令词对上
 了但参数不对 → warning + 自动回一条用法提示（`core.command_hint` 控制开关，
-`set_miss_handler` 可以整体替换）。有命令订阅在盯着但一条都没认领 → 记一条
-info。默认控制台是 INFO，用户和开发者都得当场看见，而不是去翻文件日志。
+`set_miss_handler` 可以整体替换）。
 
 **必须消费完所有 token。** 否则 `ban @某人 理由` 会被 `Cmd("ban")` 抢先
 认领——它自己解析是成功的。
@@ -177,11 +178,15 @@ Milky 的信封恰好一样，那是巧合。
 
 ### plugin
 
-**归属一律取「定义期」信息，不翻栈帧。** 函数看 `fn.__module__`，配置类看
-`cls.__module__`，元信息由 `PluginManager` 从模块对象上读 `__plugin__`。
+**插件信息取「定义期」信息，不翻栈帧。** 配置类看 `cls.__module__`（据此
+推出插件名），元信息由 `PluginManager` 从模块对象上读 `__plugin__`。
 
 翻栈帧是拿运行期手段倒推定义期信息，调用路径一变（包一层、动态导入）就
-断。`fn.__module__` 是 Python 编译期写进函数对象的，零成本且精确。
+断。`cls.__module__` 是 Python 编译期写进类对象的，零成本且精确。
+
+**订阅不记在插件名下。** `Plugin` 只保存名字、路径和元信息，不跟踪订阅；
+订阅属于注册它的作用域，`StopPropagation` 也只认作用域。插件模块用 `@on`
+注册到全局 `root`，要分组就用 `Scope`。
 
 **元信息静态可读。** `__plugin__: PluginMeta = {...}` 是 dict 字面量，
 `ast.literal_eval` 就能读——列插件清单不用把所有插件执行一遍。

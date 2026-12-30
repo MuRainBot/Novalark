@@ -1,10 +1,10 @@
-"""插件系统：发现、加载、归属、配置、卸载。"""
+"""插件系统：发现、加载、配置。"""
 
 from __future__ import annotations
 
 import sys
 
-from novalark.matcher import dispatch, registry
+from novalark.matcher import dispatch
 from novalark.model import GroupMessageEvent
 from novalark.plugin import manager
 
@@ -35,7 +35,7 @@ def test_discover_finds_files_and_packages(write_plugin, plugin_workspace):
     assert manager.discover() == ["echo", "grouped"]
 
 
-def test_load_registers_ownership_and_metadata(write_plugin):
+def test_load_returns_plugin_metadata(write_plugin):
     write_plugin("echo", ECHO_SOURCE)
 
     plugin = manager.load("echo")
@@ -45,10 +45,6 @@ def test_load_registers_ownership_and_metadata(write_plugin):
     assert plugin.author == "xiaosu"
     assert plugin.version == "1.0.0"
     assert plugin.description == "回显"
-    assert len(plugin.subscriptions) == 1
-    # 归属由 fn.__module__ 决定，与模块名一致
-    assert registry.get_plugin("echo") is plugin
-    assert plugin.subscriptions[0].plugin is plugin
 
 
 def test_plugin_metadata_is_statically_readable(write_plugin):
@@ -83,44 +79,6 @@ def test_plugin_handler_receives_events(scenario, make_group_event, write_plugin
     scenario(body)
 
 
-def test_current_plugin_is_visible_in_handlers(
-    scenario, make_group_event, write_plugin
-):
-    """运行期 handler 内部要知道自己属于哪个插件，同步 handler 也一样。"""
-    write_plugin(
-        "ctx",
-        """
-from novalark import GroupMessageEvent, PluginMeta, get_current_plugin, on
-
-__plugin__: PluginMeta = {"version": "1.0.0"}
-
-ASYNC_SEEN = []
-SYNC_SEEN = []
-
-
-@on(GroupMessageEvent)
-async def async_handler(event):
-    plugin = get_current_plugin()
-    ASYNC_SEEN.append(plugin.name if plugin else None)
-
-
-@on(GroupMessageEvent, priority=-1)
-def sync_handler(event):
-    plugin = get_current_plugin()
-    SYNC_SEEN.append(plugin.name if plugin else None)
-""",
-    )
-    manager.load("ctx")
-    module = sys.modules["plugins.ctx"]
-
-    async def body():
-        await dispatch(make_group_event())
-        assert module.ASYNC_SEEN == ["ctx"]
-        assert module.SYNC_SEEN == ["ctx"]
-
-    scenario(body)
-
-
 def test_broken_plugin_does_not_block_others(write_plugin):
     write_plugin("broken", "raise RuntimeError('炸了')")
     write_plugin("echo", ECHO_SOURCE)
@@ -151,10 +109,6 @@ async def greet(event):
     (package / "helper.py").write_text("VALUE = 1", encoding="utf-8")
 
     manager.load("greeter")
-
-    assert registry.plugin_of("plugins.greeter.helper") is registry.get_plugin(
-        "greeter"
-    )
 
     async def body():
         await dispatch(make_group_event())
